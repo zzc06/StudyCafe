@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>像素自習室</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500&family=Noto+Serif+TC:wght@400;500;600&family=LXGW+WenKai+TC&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<section id="auth" class="screen">
+  <div class="card auth-card">
+    <div class="awning"></div>
+    <canvas id="logo" width="100" height="30"></canvas>
+    <h1>像素自習室</h1>
+    <p class="sub">和朋友一起讀書、聽歌、佈置房間</p>
+    <p class="eng">a quiet place to study together</p>
+    <div class="features"><span class="tag">專注計時</span><span class="tag">共享唱片機</span><span class="tag">待辦清單</span><span class="tag">換裝佈置</span></div>
+    <label>暱稱<input id="a-name" maxlength="12" autocomplete="username"></label>
+    <label>密碼<input id="a-pass" type="password" autocomplete="current-password"></label>
+    <p id="a-err" class="err"></p>
+    <div class="row">
+      <button id="a-login" class="btn primary">登入</button>
+      <button id="a-reg" class="btn">註冊新帳號</button>
+    </div>
+  </div>
+</section>
+
+<section id="lobby" class="screen hidden">
+  <header class="topbar">
+    <strong>像素自習室</strong><span>大廳</span>
+    <span class="grow"></span>
+    <span id="l-me"></span>
+    <button id="l-logout" class="btn small">登出</button>
+  </header>
+  <div class="lobby-grid">
+    <div class="card">
+      <div class="awning"></div>
+      <h2>建立自習室</h2>
+      <label>名稱<input id="c-name" maxlength="16" placeholder="期末衝刺小隊"></label>
+      <label>代碼（選填，4 到 12 個英數字）<input id="c-code" maxlength="12" placeholder="留空就是公開自習室"></label>
+      <p class="note">有代碼：永久保存，成員隨時能回來。沒代碼：你離開時自習室就會消失。</p>
+      <button id="c-go" class="btn primary">建立並進入</button>
+    </div>
+    <div class="card">
+      <div class="awning teal"></div>
+      <h2>用代碼加入</h2>
+      <label>自習室代碼<input id="j-code" maxlength="12" placeholder="輸入朋友給你的代碼"></label>
+      <button id="j-go" class="btn primary">加入</button>
+      <h2 class="gap">我的自習室</h2>
+      <ul id="l-mine" class="list"></ul>
+    </div>
+    <div class="card">
+      <div class="awning gold"></div>
+      <h2>公開自習室 <button id="l-refresh" class="btn small">重新整理</button></h2>
+      <ul id="l-pub" class="list"></ul>
+    </div>
+  </div>
+</section>
+
+<section id="game" class="screen hidden">
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="hud">
+      <div class="hud-box title"><b id="h-house"></b><span id="h-scene"></span></div>
+      <div class="hud-box"><span class="coin"></span><b id="h-coins">0</b></div>
+      <div class="hud-box">今日 <b id="h-today">0 分</b></div>
+      <div class="hud-box">連續 <b id="h-streak">0</b> 天</div>
+      <div class="hud-box" id="h-status"></div>
+      <button class="hud-box hud-btn hidden" id="h-cup" title="點一下可以把咖啡倒掉"></button>
+      <button class="hud-box hud-btn" id="h-phase" title="切換白天、黃昏、夜晚的氛圍"></button>
+      <div class="hud-box hud-zoom" title="也可以在場景上滾動滑鼠滾輪"><button id="z-out" title="縮小">－</button><button id="z-val" title="回到 100%">100%</button><button id="z-in" title="放大">＋</button></div>
+    </div>
+    <div id="note">
+      <div class="tape"></div>
+      <button id="note-toggle" title="拖曳移動，點一下收合或展開">待辦清單</button>
+      <div id="note-body">
+        <form id="todo-form" class="row"><input id="todo-in" maxlength="100" placeholder="寫下要做的事…" autocomplete="off"><button class="note-add" title="新增">＋</button></form>
+        <ul id="todo-list"></ul>
+        <p id="todo-note"></p>
+      </div>
+      <div id="note-grip" title="拖曳調整大小"></div>
+    </div>
+    <div id="hint"></div>
+  </div>
+  <aside id="panel">
+    <div id="music-dock">
+      <div id="yt-wrap"><div id="yt"></div><div id="yt-empty">唱片機沒有在播放</div></div>
+      <div id="m-now"></div>
+      <label class="vol">音量<input id="m-vol" type="range" min="0" max="100" value="60"></label>
+    </div>
+    <nav id="tabs">
+      <button data-tab="chat" class="on">聊天</button>
+      <button data-tab="music">點歌</button>
+      <button data-tab="members">成員</button>
+      <button data-tab="shop">商店</button>
+      <button data-tab="bag">背包</button>
+    </nav>
+    <div id="tab-chat" class="tab">
+      <div id="chat-log"></div>
+      <div id="emotes"></div>
+      <form id="chat-form" class="row"><input id="chat-in" maxlength="200" placeholder="說點什麼" autocomplete="off"><button class="btn primary">送出</button></form>
+    </div>
+    <div id="tab-music" class="tab hidden"></div>
+    <div id="tab-members" class="tab hidden"></div>
+    <div id="tab-shop" class="tab hidden"></div>
+    <div id="tab-bag" class="tab hidden"></div>
+  </aside>
+</section>
+
+<div id="modal" class="hidden"><div class="modal-card"><button id="modal-x" title="關閉">×</button><div id="modal-body"></div></div></div>
+<div id="toasts"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

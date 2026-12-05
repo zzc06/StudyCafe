@@ -78,7 +78,7 @@ input:focus { border-bottom-color: var(--ink); }
 .hud-box { padding: 4px 14px; display: flex; align-items: center; gap: 7px; font-size: 12px; letter-spacing: 1px; color: var(--dim); background: rgba(255, 253, 249, .92); border: 1px solid var(--line); border-radius: 30px; }
 .hud-box b { color: var(--ink); font-weight: 500; }
 .hud-box.title b { font: 600 14px var(--serif); letter-spacing: 3px; }
-.coin { width: 10px; height: 10px; background: var(--mustard); border-radius: 50%; display: inline-block; flex: none; }
+.coin { width: 18px; height: 18px; background: var(--coin) center / contain no-repeat; image-rendering: pixelated; display: inline-block; flex: none; margin: -2px -2px -2px -4px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; background: var(--line2); }
 .dot.focus { background: var(--green); }
 .dot.break { background: var(--amber); }
@@ -230,3 +230,7 @@ body[data-phase=night] .item img, body[data-phase=night] #logo { filter: brightn
 .meter.water i { background: #9bc4d8; }
 .meter.water.bad i { background: var(--amber); }
 .meter.water.warn i { background: #7d9bb5; }
+
+/* ---------- 斷線提示 ---------- */
+#net { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 5; padding: 8px 22px; font-size: 13px; letter-spacing: 1px; white-space: nowrap;
+  color: #fffdf9; background: rgba(176, 113, 79, .95); border-radius: 30px; box-shadow: 0 8px 24px rgba(60, 54, 48, .25); animation: rise .35s ease; }

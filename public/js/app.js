@@ -8,7 +8,7 @@ const call = (ev, data = {}) => new Promise(res => socket.emit(ev, data, res));
 
 const st = {
   active: false, catalog: null, me: null, myId: null, house: null, players: new Map(),
-  scene: 'public', edit: { on: false, sel: null }, bubbles: new Map(), music: null, musicAt: 0, phase: 'day', modal: false, sky: null, zoom: Number(localStorage.getItem('zoom')) || 1,
+  scene: 'public', edit: { on: false, sel: null }, bubbles: new Map(), music: null, musicAt: 0, phase: 'day', modal: false, fx: [], sky: null, zoom: Number(localStorage.getItem('zoom')) || 1,
 };
 let todos = [], shopCat = 'look', sitSince = 0;
 
@@ -52,8 +52,14 @@ const icon = (id, base) => el('img', { src: S.iconURL(id, ITEMS()[id], base), al
 function onAuthed(r) {
   localStorage.setItem('token', r.token);
   st.me = r.me; st.myId = r.me.id; st.catalog = r.catalog;
+  if (r.house) return enterHouse(r.house, true);
   show('lobby');
   loadLobby();
+}
+// 記住自己在哪間自習室、哪個場景、坐在哪：伺服器重新啟動後可以自己走回去
+function savePlace() {
+  const m = me();
+  if (st.house && m) sessionStorage.setItem('place', JSON.stringify({ hid: st.house.id, scene: st.scene, sit: m.sit }));
 }
 async function auth(ev) {
   const r = await call(ev, { name: $('#a-name').value, pass: $('#a-pass').value });
@@ -66,17 +72,40 @@ $('#a-reg').onclick = () => auth('register');
 $('#a-pass').addEventListener('keydown', e => { if (e.key === 'Enter') auth('login'); });
 $('#l-logout').onclick = async () => {
   await call('logout', { token: localStorage.getItem('token') });
-  localStorage.removeItem('token');
+  localStorage.removeItem('token'); sessionStorage.removeItem('place');
   show('auth');
 };
+// 斷線時不離開畫面，只顯示提示；重新連上後回到原本的位置
+let offline = false;
+socket.on('disconnect', () => { offline = true; if (st.active) $('#net').classList.remove('hidden'); });
 socket.on('connect', async () => {
+  $('#net').classList.add('hidden');
   const token = localStorage.getItem('token');
   if (!token) return show('auth');
   const r = await call('resume', { token });
   if (r.error) { localStorage.removeItem('token'); return show('auth'); }
-  if (st.active) toast('連線中斷過，已回到大廳');
+  const wasActive = st.active, wasOffline = offline;
+  offline = false;
+  let place = null;
+  try { place = JSON.parse(sessionStorage.getItem('place')); } catch { /* 沒有記錄 */ }
   onAuthed(r);
+  if (r.house) { if (wasOffline) toast('已重新連線，位置和計時都還在'); return; }
+  // 伺服器那邊已經沒有我的位置（例如伺服器重新啟動過）：自己走回去
+  if (place) {
+    const j = await call('house:join', { id: place.hid });
+    if (j && j.ok) {
+      enterHouse(j.house, true);
+      if (place.scene !== 'public') { const g = await call('scene:go', { scene: place.scene }); if (g && g.ok) applyMe(g.p); }
+      if (place.sit !== null && place.sit !== undefined) { const s = await call('sit', { desk: place.sit }); if (s && s.ok) applyMe(s.p); }
+      if (wasOffline) toast('連線中斷過，已幫你回到原本的位置');
+      return;
+    }
+    sessionStorage.removeItem('place');
+  }
+  if (wasActive) toast('連線中斷過，已回到大廳');
 });
+// 請瀏覽器不要把這個分頁凍結（讀書時分頁通常在背景）
+if (navigator.locks) navigator.locks.request('study-room-keepalive', { mode: 'shared' }, () => new Promise(() => {})).catch(() => {});
 socket.on('kicked', msg => { toast(msg); localStorage.removeItem('token'); show('auth'); });
 
 { // 登入頁的小圖示
@@ -113,21 +142,27 @@ $('#j-go').onclick = () => join('house:joinCode', { code: $('#j-code').value });
 $('#l-refresh').onclick = loadLobby;
 
 // ---------- 進入自習室 ----------
-function enterHouse(h) {
+function enterHouse(h, quiet) {
   st.house = h;
   st.players = new Map(h.players.map(p => [p.id, p]));
-  st.scene = 'public';
+  const mine = st.players.get(st.myId);
+  st.scene = mine ? mine.scene : 'public';
+  if (mine) mine.todayAt = Date.now();
+  sitSince = mine && mine.sit !== null ? Date.now() - (mine.session || 0) * 1000 : 0;
   st.edit = { on: false, sel: null };
   st.bubbles.clear();
   setMusic(h.music);
-  $('#chat-log').replaceChildren();
-  sysMsg(`歡迎來到「${h.name}」。走到沙發旁按 E 坐下，就會開始計時賺金幣；吧台可以泡咖啡。`);
+  if (!quiet || !$('#chat-log').children.length) {
+    $('#chat-log').replaceChildren();
+    sysMsg(`歡迎來到「${h.name}」。走到沙發旁按 E 坐下，就會開始計時賺金幣；吧台可以泡咖啡和泡茶。`);
+  }
   show('game');
+  savePlace();
   renderAll();
   call('todo:list').then(r => { if (r.ok) { todos = r.todos; renderTodos(); } });
 }
 function leaveToLobby() {
-  st.active = false; st.house = null; st.players.clear(); mini.close();
+  st.active = false; st.house = null; st.players.clear(); mini.close(); sessionStorage.removeItem('place');
   stopPlayer();
   show('lobby');
   loadLobby();
@@ -137,12 +172,13 @@ function applyMe(p) {
   if (!m) return;
   const sceneChanged = st.scene !== p.scene;
   Object.assign(m, p);
-  m.rx = p.x; m.ry = p.y;
+  m.rx = p.x; m.ry = p.y; m.todayAt = Date.now();
   st.scene = p.scene;
-  if (p.sit !== null && !sitSince) sitSince = Date.now();
+  if (p.sit !== null && !sitSince) sitSince = Date.now() - (p.session || 0) * 1000;
   if (p.sit === null) sitSince = 0;
   if (sceneChanged) { st.edit = { on: false, sel: null }; syncMusic(); renderAll(); }
   renderHud();
+  savePlace();
 }
 
 socket.on('me', m => { st.me = m; if (st.active) { renderHud(); renderShop(); renderBag(); renderTodos(); } });
@@ -157,7 +193,7 @@ socket.on('player:leave', id => {
 socket.on('player:update', p => {
   const old = st.players.get(p.id);
   if (p.id === st.myId && old) {
-    old.today = p.today; old.avatar = p.avatar; old.cup = p.cup;
+    old.today = p.today; old.todayAt = Date.now(); old.avatar = p.avatar; old.cup = p.cup; old.away = p.away;
     if (old.sit !== p.sit) applyMe(p);
   } else if (old) {
     const snap = old.scene !== p.scene;
@@ -182,18 +218,22 @@ function renderHud() {
   $('#h-scene').textContent = sceneName();
   $('#h-coins').textContent = st.me.coins;
   $('#h-streak').textContent = st.me.streak;
-  $('#h-today').textContent = fmt(m ? m.today : st.me.today);
   const sitting = m && m.sit !== null;
+  // 伺服器每分鐘才送一次今日累計；中間的秒數用「距離上次更新過了多久」補上，不靠計數器累加
+  const today = m ? m.today + (sitting && m.todayAt ? (Date.now() - m.todayAt) / 1000 : 0) : st.me.today;
+  $('#h-today').textContent = fmt(today);
   $('#h-status').replaceChildren(el('span', { class: 'dot ' + (sitting ? 'focus' : 'break') }),
     sitting ? `專注中 ${clock(Math.max(0, Date.now() - sitSince) / 1000)}` : '休息中');
   const cup = m && m.cup;
   $('#h-cup').classList.toggle('hidden', !cup);
-  if (cup) $('#h-cup').textContent = `${st.catalog.COFFEE[cup.type]?.name || '咖啡'} ${cup.left}/4`;
+  if (cup) $('#h-cup').textContent = `${cup.type === 'tea' ? (st.catalog.TEAS[cup.bean] || '熱茶') : (st.catalog.COFFEE[cup.type]?.name || '咖啡')} ${cup.left}/4`;
 }
+setInterval(() => { if (st.active) renderHud(); }, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && st.active) renderHud(); });
 
 // 點狀態列上的咖啡可以把它倒掉（想換一杯的時候用）
 $('#h-cup').onclick = async () => {
-  if (!confirm('要把手上的咖啡倒掉嗎？')) return;
+  if (!confirm('要把手上這杯倒掉嗎？')) return;
   const r = await act('coffee:drop');
   if (r) applyMe(r.p);
 };
@@ -351,7 +391,7 @@ function renderMembers() {
     const m = st.house.members.find(mm => mm.slot === slot);
     if (!m) { rows.push(el('div', { class: 'member empty-slot' }, el('span', { class: 'dot' }), `房間 ${slot + 1}　空房`)); continue; }
     const p = st.players.get(m.id);
-    const where = !p ? '離線' : (p.sit !== null ? '專注中' : '休息中') + ' · ' + (p.scene === 'public' ? '公共區' : (p.scene === 'r' + slot ? '自己房間' : '串門子中'));
+    const where = !p ? '離線' : p.away ? '連線中斷，座位保留中' : (p.sit !== null ? '專注中' : '休息中') + ' · ' + (p.scene === 'public' ? '公共區' : (p.scene === 'r' + slot ? '自己房間' : '串門子中'));
     rows.push(el('div', { class: 'member' },
       el('span', { class: 'dot ' + (!p ? '' : p.sit !== null ? 'focus' : 'break') }),
       el('span', { class: 'grow' }, m.name, m.id === st.house.owner ? '（房主）' : '', m.locked ? ' [鎖]' : '', el('br'), el('small', {}, where)),
@@ -423,11 +463,69 @@ $('#m-vol').addEventListener('input', e => { localStorage.setItem('vol', e.targe
 
 // 背景聲：沒有音樂在播的時候才出聲，直接用瀏覽器合成，不需要下載音檔。
 // 原始的白噪音又尖又刺耳，所以每一種都先濾掉高頻、做成頭尾無縫的循環，再用幾秒鐘慢慢淡入。
-const NOISE = { off: '關閉', rain: '雨聲', ocean: '海浪', stream: '溪流', soft: '柔和白噪音', fan: '低沉風聲' };
+const NOISE = { off: '關閉', cafe: '咖啡廳人聲', rain: '雨聲', stream: '溪流', birds: '鳥鳴', ocean: '海浪（合成）', soft: '柔和白噪音（合成）', fan: '低沉風聲（合成）' };
+// 錄音檔：維基共享資源上標示為公有領域或 CC0 的檔案，可以自由使用、不需標示出處
+const WM = 'https://upload.wikimedia.org/wikipedia/commons/transcoded/';
+const REC = {
+  cafe: WM + '5/54/Cafe_ambiance.ogg/Cafe_ambiance.ogg.mp3',
+  rain: WM + '4/41/Rain_against_the_window.ogg/Rain_against_the_window.ogg.mp3',
+  stream: WM + '5/54/433589_jackthemurray_stream-river-water-up-close.wav/433589_jackthemurray_stream-river-water-up-close.wav.mp3',
+  birds: WM + '7/75/Birdsong_mild_sunny_day.ogg/Birdsong_mild_sunny_day.ogg.mp3',
+};
+let recAudio = null;
+const recLevel = () => Number($('#m-vol').value) / 100 * 0.6;
+function fadeTo(a, target, done) {
+  const step = () => {
+    const d = target - a.volume;
+    if (Math.abs(d) < 0.03) { a.volume = target; if (done) done(); return; }
+    a.volume = Math.max(0, Math.min(1, a.volume + Math.sign(d) * 0.03));
+    setTimeout(step, 50);
+  };
+  step();
+}
+function startRec(kind) {
+  const a = new Audio(REC[kind]);
+  a.loop = true; a.volume = 0;
+  a.onerror = () => { if (recAudio === a) { recAudio = null; noiseKind = null; toast('這個背景聲載入失敗，請換一種試試'); } };
+  a.play().then(() => fadeTo(a, recLevel())).catch(() => { /* 瀏覽器還不允許自動播放，等使用者點一下 */ });
+  recAudio = a;
+}
+function stopRec() { const a = recAudio; recAudio = null; if (a) fadeTo(a, 0, () => a.pause()); }
+
+// 寵物叫聲（同樣是公有領域 / CC0 的錄音）。rate 用來讓不同品種的音調有點差異，max 是最多播幾秒
+const PET_SOUND = {
+  cat: { u: 'c/c0/Maullido_de_gata_hembra_joven.ogg/Maullido_de_gata_hembra_joven.ogg.mp3' },
+  cat_orange: { u: 'c/c0/Maullido_de_gata_hembra_joven.ogg/Maullido_de_gata_hembra_joven.ogg.mp3', rate: 0.92 },
+  cat_black: { u: 'c/c0/Maullido_de_gata_hembra_joven.ogg/Maullido_de_gata_hembra_joven.ogg.mp3', rate: 0.85 },
+  cat_white: { u: 'c/c0/Maullido_de_gata_hembra_joven.ogg/Maullido_de_gata_hembra_joven.ogg.mp3', rate: 1.1 },
+  cat_siamese: { u: '8/81/Meow_of_a_Siamese_cat_-_freemaster2.wav/Meow_of_a_Siamese_cat_-_freemaster2.wav.mp3' },
+  dog: { u: '9/9c/Dog_in_Antefasy.wav/Dog_in_Antefasy.wav.mp3' },
+  dog_shiba: { u: '9/9c/Dog_in_Antefasy.wav/Dog_in_Antefasy.wav.mp3', rate: 1.12 },
+  dog_poodle: { u: '9/9c/Dog_in_Antefasy.wav/Dog_in_Antefasy.wav.mp3', rate: 1.3 },
+  dog_husky: { u: 'c/c2/Jem_howls.ogg/Jem_howls.ogg.mp3', max: 4 },
+  parrot: { u: '8/83/Budgerigar_chirping.ogg/Budgerigar_chirping.ogg.mp3', max: 4 },
+  lizard: { u: '9/91/Mating_call_of_a_male_Tokay_gecko_%28Gekko_gecko%29.ogg/Mating_call_of_a_male_Tokay_gecko_%28Gekko_gecko%29.ogg.mp3', max: 4 },
+  rabbit: { u: '4/49/Rabbit_oinks_and_squeaks.wav/Rabbit_oinks_and_squeaks.wav.mp3', max: 3 },
+};
+const PURR = 'd/db/Purring_cat.oga/Purring_cat.oga.mp3';
+let petAudio = null;
+function petSound(id) {
+  let s = PET_SOUND[id];
+  if (!s) return false; // 倉鼠、烏龜沒有合適的錄音，安靜地互動
+  if (id.startsWith('cat') && Math.random() < 0.35) s = { u: PURR, max: 4 }; // 貓有時候是呼嚕
+  if (petAudio) petAudio.pause();
+  const a = new Audio(WM + s.u);
+  a.playbackRate = s.rate || 1; a.preservesPitch = false;
+  a.volume = Math.min(1, Number($('#m-vol').value) / 100 * 0.9 + 0.1);
+  a.play().catch(() => {});
+  if (s.max) setTimeout(() => fadeTo(a, 0, () => a.pause()), s.max * 1000);
+  petAudio = a;
+  return true;
+}
 let actx = null, noiseSrc = null, noiseOut = null, noiseLfo = null, noiseKind = null;
-const noisePref = () => { const k = localStorage.getItem('noise'); return NOISE[k] ? k : (k === 'brown' ? 'fan' : k ? 'soft' : 'rain'); };
+const noisePref = () => { const k = localStorage.getItem('noise'); return NOISE[k] ? k : (k === 'brown' ? 'fan' : k ? 'soft' : 'cafe'); };
 const noiseLevel = () => Number($('#m-vol').value) / 100 * 0.3;
-function noiseVolume() { if (noiseOut && actx) noiseOut.gain.setTargetAtTime(noiseLevel(), actx.currentTime, 0.3); }
+function noiseVolume() { if (noiseOut && actx) noiseOut.gain.setTargetAtTime(noiseLevel(), actx.currentTime, 0.3); if (recAudio) recAudio.volume = recLevel(); }
 // 產生一段可以無縫循環的粉紅噪音（或棕色噪音）：把尾巴和開頭交叉混合，接縫處聽不出斷點
 function loopNoise(seconds, brown) {
   const sr = actx.sampleRate, n = Math.floor(sr * seconds), xf = Math.floor(sr * 1.5), raw = new Float32Array(n + xf);
@@ -452,9 +550,10 @@ function stopNoise() {
 function updateNoise(silent) {
   const want = silent && st.active && noisePref() !== 'off' ? noisePref() : null;
   if (want === noiseKind) return noiseVolume();
-  stopNoise();
+  stopNoise(); stopRec();
   noiseKind = want;
   if (!want) return;
+  if (REC[want]) return startRec(want);
   try {
     actx = actx || new (window.AudioContext || window.webkitAudioContext)();
     actx.resume();
@@ -683,6 +782,7 @@ function renderBag() {
 }
 
 // ---------- 場景互動 ----------
+document.documentElement.style.setProperty('--coin', `url(${S.coin().toDataURL()})`);
 const mini = initMinigames({ st, call, act, toast, el, applyMe });
 createGame($('#cv'), st, {
   move: d => socket.volatile.emit('move', d),
@@ -696,6 +796,7 @@ createGame($('#cv'), st, {
     else if (t.type === 'sit') { const r = await act('sit', { desk: t.desk }); if (r) { applyMe(r.p); toast('開始專注，加油'); } }
     else if (t.type === 'stand') { const r = await act('stand'); if (r) applyMe(r.p); }
     else if (t.type === 'coffee') mini.openCoffee();
+    else if (t.type === 'pet') { const loud = petSound(t.id); st.fx.push({ x: t.x, y: t.y, text: loud ? '♥' : '…♥', until: Date.now() + 1600 }); }
     else if (t.type === 'plant') mini.openPlant({ x: t.px, y: t.py });
     else if (t.type === 'fishtank') mini.openFish(t.house ? { house: true } : { slot: t.slot });
     else if (t.type === 'turntable') { openTab('music'); const i = $('#tab-music input'); if (i) i.focus(); }

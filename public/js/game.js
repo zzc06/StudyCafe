@@ -164,7 +164,7 @@ export function createGame(canvas, st, hooks) {
       const tt = sc.W.turntable;
       if (!t && near(tt.x + 0.5, tt.y + 0.5, 1.5)) t = { type: 'turntable', x: tt.x + 0.5, y: tt.y + 0.5, label: '按 E 打開唱片機點歌' };
       const cf = sc.W.coffee;
-      if (!t && near(cf.x + 0.5, cf.y + 0.5, 0.9)) t = { type: 'coffee', x: cf.x + 0.5, y: cf.y - 0.5, label: me.cup ? '手上還有咖啡，喝完才能再泡一杯' : '按 E 泡一杯咖啡' };
+      if (!t && near(cf.x + 0.5, cf.y + 0.5, 0.9)) t = { type: 'coffee', x: cf.x + 0.5, y: cf.y - 0.5, label: me.cup ? '手上還有一杯，喝完才能再泡' : '按 E 泡咖啡或泡茶' };
     } else if (near(0.5, 3.5, 0.8)) t = { type: 'exit', x: 0.5, y: 3.5, label: '按 E 回到公共區' };
     if (!t) for (const it of [...sc.layout.items, ...(sc.pub ? sc.W.decor : [])]) {
       if (it.i === 'fishtank' && !it.w && near(it.x + 0.5, it.y + 0.5, 1.35)) { t = { type: 'fishtank', slot: sc.slot, house: sc.pub, x: it.x + 0.5, y: it.y + 0.5, label: sc.pub ? '按 E 看看公共區的魚缸' : '按 E 看看魚缸' }; break; }
@@ -174,6 +174,10 @@ export function createGame(canvas, st, hooks) {
       const taken = [...st.players.values()].some(p => p.scene === st.scene && p.sit === i);
       t = taken ? { type: 'none', x: d.x + 0.5, y: d.y + 0.5, label: '這個位子有人坐了' } : { type: 'sit', desk: i, x: d.x + 0.5, y: d.y + 0.5, label: '按 E 坐下開始專注' };
     });
+    if (!t) for (const it of sc.layout.items) {
+      const def = st.catalog.ITEMS[it.i];
+      if (!it.w && def && def.type === 'pet' && near(it.x + 0.5, it.y + 0.5, 1.15)) { t = { type: 'pet', id: it.i, x: it.x + 0.5, y: it.y + 0.5, label: `按 E 摸摸${def.name}` }; break; }
+    }
     if (!t && !sc.pub && sc.owner && sc.owner.id === st.myId) for (const it of sc.layout.items) {
       if (!it.w && st.catalog.PLANTS[it.i] && near(it.x + 0.5, it.y + 0.5, 1.25)) { t = { type: 'plant', px: it.x, py: it.y, x: it.x + 0.5, y: it.y + 0.5, label: '按 E 照顧植物' }; break; }
     }
@@ -292,8 +296,10 @@ export function createGame(canvas, st, hooks) {
           const [X, Y] = iso(p.rx, p.ry);
           const f = p.moving ? [1, 0, 2, 0][Math.floor(now / 130) % 4] : 0;
           const bob = sit ? 0 : (p.moving && f ? -1 : 0);
+          if (p.away) ctx.globalAlpha = 0.5;
           img(S.avatar(p.avatar, p.face, f, sit), X - S.CHAR_ANCHOR.x, Y - S.CHAR_ANCHOR.y + (sit ? -2 : bob), p.flip);
-          labels.push({ x: X, y: Y - 31 - (sit ? 2 : 0), text: p.name, sit, id: p.id });
+          ctx.globalAlpha = 1;
+          labels.push({ x: X, y: Y - 31 - (sit ? 2 : 0), text: p.away ? p.name + '（斷線中）' : p.name, sit, id: p.id });
         },
       });
     }
@@ -370,6 +376,15 @@ export function createGame(canvas, st, hooks) {
         ctx.fillStyle = '#fffdf9'; ctx.fillRect(x - w / 2, by, w, h);
         ctx.fillStyle = b.emote ? EMOTE_COLOR[b.emote] : INK;
         ctx.fillText(s, x, by + h - 7 * dpr);
+      }
+    }
+    if (st.fx && st.fx.length) {
+      st.fx = st.fx.filter(f => f.until > nowMs);
+      for (const f of st.fx) {
+        const [X, Y] = iso(f.x, f.y), k = 1 - (f.until - nowMs) / 1600;
+        ctx.globalAlpha = Math.max(0, 1 - k * k);
+        text(f.text, ox + Z * X, oy + Z * (Y - 24 - k * 16), '#d98a8a', Math.round(18 * dpr));
+        ctx.globalAlpha = 1;
       }
     }
     if (target && target.type !== 'none' && target.type !== 'stand' && !st.edit.on) {

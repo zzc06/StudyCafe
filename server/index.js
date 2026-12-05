@@ -11,7 +11,7 @@ const { ITEMS, WORLD } = C;
 const app = express();
 app.use(express.static(path.join(__dirname, '..', 'public')));
 const server = http.createServer(app);
-const io = new Server(server);
+const io = new Server(server, { pingInterval: 25000, pingTimeout: 60000 });
 
 // ---------- 小工具 ----------
 const pad = n => String(n).padStart(2, '0');
@@ -22,6 +22,10 @@ const parse = (s, fallback) => { try { return JSON.parse(s) || fallback; } catch
 const room = hid => 'h' + hid;
 
 const sockets = new Map(); // uid -> socket
+const where = new Map();   // uid -> 目前所在的自習室 hid（斷線保留期間也算）
+const away = new Map();    // uid -> 斷線後的保留計時器
+const GRACE_SEATED = 15 * 60 * 1000; // 坐著讀書時斷線：座位保留 15 分鐘，期間照常計時
+const GRACE_WALKING = 2 * 60 * 1000; // 沒坐下時斷線：保留 2 分鐘
 const live = new Map();    // hid -> { players: Map<uid, P>, seats: Map<key, uid>, music }
 
 function destroyHouseRows(hid) {
@@ -205,11 +209,10 @@ function standUp(hid, p) {
   p.sit = null; p.session = 0; p.acc = 0;
 }
 
-function leaveHouse(socket) {
-  const hid = socket.data.hid, uid = socket.data.uid;
-  if (!hid) return;
-  socket.data.hid = null;
-  socket.leave(room(hid));
+// 真的把人從自習室移除（主動離開，或斷線超過保留時間）
+function removeFromHouse(uid, hid) {
+  clearTimeout(away.get(uid)); away.delete(uid);
+  if (where.get(uid) === hid) where.delete(uid);
   const h = live.get(hid);
   if (!h) return;
   const p = h.players.get(uid);
@@ -222,6 +225,7 @@ function leaveHouse(socket) {
     // 沒設代碼：房主離開，自習室消失
     io.to(room(hid)).emit('house:closed', '房主離開了，這間自習室已關閉');
     for (const other of h.players.keys()) {
+      clearTimeout(away.get(other)); away.delete(other); where.delete(other);
       const s = sockets.get(other);
       if (s) { s.data.hid = null; s.leave(room(hid)); }
     }
@@ -232,10 +236,18 @@ function leaveHouse(socket) {
   if (h.players.size === 0) live.delete(hid);
   else { checkVotes(hid); pushMusic(hid); pushHouse(hid); }
 }
+function leaveHouse(socket) {
+  const hid = socket.data.hid, uid = socket.data.uid;
+  if (!hid) return;
+  socket.data.hid = null;
+  socket.leave(room(hid));
+  removeFromHouse(uid, hid);
+}
 
 function enterHouse(socket, hid) {
   const uid = socket.data.uid;
   leaveHouse(socket);
+  if (where.has(uid)) removeFromHouse(uid, where.get(uid)); // 還掛在別間的保留座位：先放掉
   if (!live.has(hid)) live.set(hid, { players: new Map(), seats: new Map(), music: { queue: [], current: null, votes: new Set(), seq: 0 } });
   const h = live.get(hid);
   const u = get('SELECT * FROM users WHERE id = ?', uid);
@@ -245,6 +257,7 @@ function enterHouse(socket, hid) {
     cup: parse(u.cup, null), sit: null, today: logRow(uid).seconds, acc: 0, session: 0,
   };
   h.players.set(uid, p);
+  where.set(uid, hid);
   socket.data.hid = hid;
   socket.join(room(hid));
   socket.to(room(hid)).emit('player:join', p);
@@ -306,10 +319,27 @@ io.on('connection', socket => {
 
   function loginAs(uid, token) {
     const old = sockets.get(uid);
-    if (old && old !== socket) { old.emit('kicked', '這個帳號在別處登入了'); leaveHouse(old); old.data.uid = null; }
+    if (old && old !== socket) {
+      // 同一個帳號的舊連線：只切斷舊連線，自習室裡的位置交給新連線接手
+      old.emit('kicked', '這個帳號在別處登入了');
+      const oh = old.data.hid;
+      old.data.uid = null; old.data.hid = null;
+      if (oh) old.leave(room(oh));
+    }
     sockets.set(uid, socket);
     socket.data.uid = uid;
-    return { ok: true, token, me: meState(uid), catalog: { ITEMS, WORLD, SINGLE: C.SINGLE, HAIR_STYLES: C.HAIR_STYLES, EMOTES: C.EMOTES, FISH: C.FISH, MAX_FISH: C.MAX_FISH, FEED_PRICE: C.FEED_PRICE, FEED_POWER: C.FEED_POWER, PLANTS: C.PLANTS, PLANT_STAGES: C.PLANT_STAGES, FERT_PRICE: C.FERT_PRICE, FERT_DAYS: C.FERT_DAYS, COFFEE: C.COFFEE, BEANS: C.BEANS } };
+    clearTimeout(away.get(uid)); away.delete(uid);
+    // 斷線保留期間回來：直接接回原本的自習室、場景和座位
+    let house = null;
+    const hid = where.get(uid), h = hid && live.get(hid), p = h && h.players.get(uid);
+    if (p) {
+      socket.data.hid = hid;
+      socket.join(room(hid));
+      p.away = false;
+      io.to(room(hid)).emit('player:update', p);
+      house = snapshot(hid, uid);
+    } else where.delete(uid);
+    return { ok: true, token, house, me: meState(uid), catalog: { ITEMS, WORLD, SINGLE: C.SINGLE, HAIR_STYLES: C.HAIR_STYLES, EMOTES: C.EMOTES, FISH: C.FISH, MAX_FISH: C.MAX_FISH, FEED_PRICE: C.FEED_PRICE, FEED_POWER: C.FEED_POWER, PLANTS: C.PLANTS, PLANT_STAGES: C.PLANT_STAGES, FERT_PRICE: C.FERT_PRICE, FERT_DAYS: C.FERT_DAYS, COFFEE: C.COFFEE, BEANS: C.BEANS, TEAS: C.TEAS } };
   }
   function newToken(uid) {
     const token = crypto.randomBytes(24).toString('hex');
@@ -692,9 +722,10 @@ io.on('connection', socket => {
   // ----- 泡咖啡 -----
   socket.on('coffee:brew', inHouse((d, { hid, p }) => {
     if (p.scene !== 'public') return { error: '要到公共區的吧台才能泡咖啡' };
-    if (!C.COFFEE[d.type]) return { error: '沒有這種咖啡' };
+    if (!C.COFFEE[d.type]) return { error: '沒有這種飲料' };
     if (p.cup) return { error: '你手上還有一杯沒喝完' };
-    p.cup = { type: d.type, bean: C.BEANS[d.bean] ? d.bean : 'medium', left: 4, acc: 0 };
+    const kinds = d.type === 'tea' ? C.TEAS : C.BEANS;
+    p.cup = { type: d.type, bean: kinds[d.bean] ? d.bean : Object.keys(kinds)[0], left: 4, acc: 0 };
     saveCup(p);
     io.to(room(hid)).emit('player:update', p);
     return { ok: true, p };
@@ -705,9 +736,19 @@ io.on('connection', socket => {
     return { ok: true, p };
   }));
 
+  // 斷線不等於離開：網路閃斷、分頁被瀏覽器凍結、筆電休眠都會斷線。
+  // 先把人留在原位（坐著的照常計時），保留時間內重連就接回來，超過才真的移除。
   socket.on('disconnect', () => {
-    leaveHouse(socket);
-    if (socket.data.uid && sockets.get(socket.data.uid) === socket) sockets.delete(socket.data.uid);
+    const uid = socket.data.uid, hid = socket.data.hid;
+    if (!uid || sockets.get(uid) !== socket) return; // 已經被新連線取代
+    sockets.delete(uid);
+    if (!hid) return;
+    const h = live.get(hid), p = h && h.players.get(uid);
+    if (!p) { where.delete(uid); return; }
+    p.away = true; p.moving = false;
+    io.to(room(hid)).emit('player:update', p);
+    clearTimeout(away.get(uid));
+    away.set(uid, setTimeout(() => removeFromHouse(uid, hid), p.sit !== null ? GRACE_SEATED : GRACE_WALKING));
   });
 });
 
@@ -727,8 +768,8 @@ setInterval(() => {
         p.cup.acc += TICK;
         if (p.cup.acc >= 1800) {
           p.cup.acc = 0; p.cup.left -= 1;
-          if (p.cup.left <= 0) { p.cup = null; notify(p.id, '咖啡喝完了，可以再去吧台泡一杯'); }
-          else notify(p.id, `喝了一些咖啡，還剩 ${p.cup.left}/4 杯`);
+          if (p.cup.left <= 0) { p.cup = null; notify(p.id, '這杯喝完了，可以再去吧台泡一杯'); }
+          else notify(p.id, `喝了一些，還剩 ${p.cup.left}/4 杯`);
           saveCup(p);
           io.to(room(hid)).emit('player:update', p);
         }

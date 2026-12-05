@@ -128,7 +128,8 @@ const PLANTS = { plant: { hours: 40 }, fern: { hours: 30 }, monstera: { hours: 4
 const PLANT_STAGES = [0, 24, 72, 168]; // 累積多少「有水的小時數」進入下一個階段：幼苗、成長中、茂盛、開花
 const FERT_PRICE = 5, FERT_DAYS = 5, BLOOM_REWARD = 15;
 // 吧台可以泡的咖啡
-const COFFEE = { pourover: { name: '手沖咖啡' }, latte: { name: '拿鐵' } };
+const COFFEE = { pourover: { name: '手沖咖啡' }, latte: { name: '拿鐵' }, tea: { name: '熱茶' } };
+const TEAS = { black: '紅茶', green: '綠茶', oolong: '烏龍茶' };
 const BEANS = { light: '淺焙', medium: '中焙', dark: '深焙' };
 
 // 公共區（咖啡廳）：5 張圓桌，沙發椅沿著格線和桌子對齊，一張在桌子後方（面向鏡頭）、一張在前方（背向鏡頭）
@@ -173,4 +174,4 @@ const DEFAULT_AVATAR = { skin: 0, hair: 'short', hairColor: 0, shirt: 'shirt_blu
 const DEFAULT_LAYOUT = { floor: 'floor_wood', wall: 'wall_cream', desk: { x: 4, y: 1 }, items: [] };
 const DEFAULT_PUBLIC = { v: 5, floor: 'floor_cafe', wall: 'wall_cafe', items: [] };
 
-module.exports = { ITEMS, SINGLE, PLACEABLE, HAIR_STYLES, EMOTES, FISH, MAX_FISH, FEED_PRICE, FEED_POWER, PLANTS, PLANT_STAGES, FERT_PRICE, FERT_DAYS, BLOOM_REWARD, COFFEE, BEANS, WORLD, DEFAULT_AVATAR, DEFAULT_LAYOUT, DEFAULT_PUBLIC };
+module.exports = { ITEMS, SINGLE, PLACEABLE, HAIR_STYLES, EMOTES, FISH, MAX_FISH, FEED_PRICE, FEED_POWER, PLANTS, PLANT_STAGES, FERT_PRICE, FERT_DAYS, BLOOM_REWARD, COFFEE, BEANS, TEAS, WORLD, DEFAULT_AVATAR, DEFAULT_LAYOUT, DEFAULT_PUBLIC };

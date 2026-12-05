@@ -231,9 +231,25 @@ export function fish(type, frame = 0) {
 export function cup(type) {
   return memo('cup:' + type, () => {
     const [c, g] = mk(8, 8);
-    R(g, 1, 2, 5, 5, '#fffdf8'); R(g, 6, 3, 1, 3, '#fffdf8'); R(g, 1, 2, 5, 1, type === 'latte' ? '#d9b98c' : '#7a5a44');
+    R(g, 1, 2, 5, 5, '#fffdf8'); R(g, 6, 3, 1, 3, '#fffdf8'); R(g, 1, 2, 5, 1, type === 'latte' ? '#d9b98c' : type === 'tea' ? '#c9824a' : '#7a5a44');
     if (type === 'latte') R(g, 3, 2, 1, 1, '#fffdf8');
     return outline(c);
+  });
+}
+
+// 金幣（畫布 14x14）：圓形、有外框、亮面和中間的星形刻痕。不套用柔和色調，保持金色
+export function coin() {
+  return memo('coin', () => {
+    const [c, g] = mk(14, 14);
+    const row = (y, x0, x1, col) => { g.fillStyle = col; g.fillRect(x0, y, x1 - x0 + 1, 1); };
+    const shape = [[5, 8], [3, 10], [2, 11], [1, 12], [1, 12], [0, 13], [0, 13], [0, 13], [0, 13], [1, 12], [1, 12], [2, 11], [3, 10], [5, 8]];
+    shape.forEach(([a, b], y) => row(y, a, b, '#b8862a'));                                  // 外框
+    shape.forEach(([a, b], y) => { if (y > 0 && y < 13) row(y, a + 1, b - 1, '#f2c14e'); }); // 金色面
+    shape.forEach(([a, b], y) => { if (y > 1 && y < 7) row(y, a + 2, Math.min(a + 3, b - 2), '#fff0b8'); }); // 左上亮面
+    shape.forEach(([a, b], y) => { if (y > 7 && y < 12) row(y, Math.max(b - 3, a + 2), b - 2, '#dba63a'); }); // 右下暗面
+    g.fillStyle = '#b8862a'; g.fillRect(6, 3, 2, 8); g.fillRect(4, 5, 6, 1); g.fillRect(4, 8, 6, 1); g.fillRect(5, 4, 4, 1); g.fillRect(5, 9, 4, 1); // 中間的符號
+    g.fillStyle = '#fff0b8'; g.fillRect(6, 4, 1, 1);
+    return c;
   });
 }
 

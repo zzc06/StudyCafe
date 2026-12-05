@@ -287,7 +287,8 @@ export function initMinigames({ st, call, act, toast, el, applyMe }) {
   // ================= 泡咖啡 =================
   // 每個步驟都是直接在畫面上操作器具：hot 是可以點的範圍 [x, y, 寬, 高]（畫布座標 200x130）
   const ART = { heart: '愛心', leaf: '葉子', bear: '小熊' };
-  const KETTLE = [134, 12, 54, 46];
+  const KETTLE = [134, 12, 54, 46], POT = [60, 52, 74, 54], CADDY = [10, 58, 40, 46];
+  const TEA_STEPS = ['warm', 'leaf', 'tpour', 'steep', 'serve'];
   const FLOWS = {
     pourover: [
       { id: 'grind', title: '磨豆', desc: '用滑鼠按住磨豆機上方的把手，繞著圈轉動，把咖啡豆磨成粉。', kind: 'crank', hot: [66, 6, 68, 54], turns: 6 },
@@ -302,6 +303,13 @@ export function initMinigames({ st, call, act, toast, el, applyMe }) {
       { id: 'shot', title: '萃取濃縮', desc: '點一下咖啡機左邊的開關，等濃縮咖啡流進杯子。', kind: 'wait', time: 4, hot: [56, 24, 24, 16] },
       { id: 'milk', title: '打奶泡', desc: '按住鋼杯讓蒸氣打進牛奶。溫度到綠色範圍（60 到 65 度）就放開，太燙奶泡會變粗。', kind: 'zone', hot: [62, 6, 66, 100], rate: 0.26, zone: [0.6, 0.72] },
       { id: 'art', title: '拉花', desc: '把奶泡倒進濃縮咖啡，選一個想拉的圖案。', kind: 'choose', options: ART },
+    ],
+    tea: [
+      { id: 'warm', title: '溫壺', desc: '先點右邊的熱水壺，把熱水倒進茶壺溫一下；再點茶壺，把溫壺的水倒掉。', kind: 'clicks', hots: [KETTLE, POT] },
+      { id: 'leaf', title: '置茶', desc: '點左邊的茶葉罐，把茶葉放進溫好的茶壺。', kind: 'clicks', hots: [CADDY] },
+      { id: 'tpour', title: '注水', desc: '按住熱水壺往茶壺裡注水，水位到綠色範圍就放開。', kind: 'zone', hot: KETTLE, rate: 0.3, zone: [0.72, 0.92] },
+      { id: 'steep', title: '浸泡', desc: '茶湯的顏色會慢慢變深。等右邊的指針走到綠色範圍，點一下茶壺就起壺；太早會太淡，太晚會澀。', kind: 'timing', hot: POT, rate: 0.15, zone: [0.55, 0.8] },
+      { id: 'serve', title: '倒茶', desc: '按住茶壺把茶倒進杯子，倒到杯子上的綠色刻度就放開。', kind: 'zone', hot: POT, rate: 0.32, zone: [0.7, 0.9] },
     ],
   };
 
@@ -352,10 +360,47 @@ export function initMinigames({ st, call, act, toast, el, applyMe }) {
       R(g, 140, 24, 8, 80, '#e6dccd'); R(g, 140, 104 - 80 * step.zone[1], 8, 80 * (step.zone[1] - step.zone[0]), '#a3b796'); R(g, 141, 104 - 80 * Math.min(1, v), 6, 80 * Math.min(1, v), v > step.zone[1] ? '#c98a8a' : '#d9a86c');
       g.fillStyle = '#6b625a'; g.font = '10px sans-serif'; g.fillText(Math.round(20 + v * 70) + '°C', 152, 30);
     }
+    if (TEA_STEPS.includes(step.id)) {
+      const teaCol = s.bean === 'green' ? '#b9c47a' : s.bean === 'oolong' ? '#c9a45c' : '#b0623a';
+      const tilt = step.id === 'serve' && pouring, flash = s.flash > 0;
+      // 茶葉罐（置茶之前才在桌上）
+      if (step.id === 'warm' || (step.id === 'leaf' && s.clicks < 1)) { R(g, 16, 72, 28, 30, '#8fa58a'); R(g, 16, 72, 28, 4, '#6f8a6a'); R(g, 14, 68, 32, 5, '#b9a383'); R(g, 21, 82, 18, 12, '#f7f1e6'); R(g, 27, 85, 6, 6, '#6f8a6a'); }
+      // 茶杯（倒茶時才出現）
+      if (step.id === 'serve') {
+        R(g, 20, 84, 30, 18, '#fffdf8'); R(g, 50, 88, 5, 9, '#fffdf8'); R(g, 20, 100, 30, 2, '#e6dccd');
+        R(g, 22, 100 - 14 * Math.min(1, v), 26, 14 * Math.min(1, v), teaCol);
+        R(g, 14, 100 - 14 * step.zone[1], 4, 14 * (step.zone[1] - step.zone[0]), '#a3b796');
+      }
+      // 茶壺
+      g.save();
+      if (tilt) { g.translate(92, 88); g.rotate(-0.5); g.translate(-92, -88); }
+      oval(g, 100, 86, 26, 17, '#d9cdb8'); oval(g, 100, 84, 25, 16, '#f4efe5'); oval(g, 92, 78, 8, 4, '#fffdf8');
+      R(g, 86, 64, 28, 5, '#d9cdb8'); R(g, 90, 62, 20, 3, '#e6dccd'); R(g, 97, 57, 6, 5, '#b9a383');
+      R(g, 66, 80, 10, 5, '#e6dccd'); R(g, 62, 76, 6, 6, '#e6dccd'); R(g, 60, 74, 4, 3, '#d9cdb8');
+      R(g, 126, 76, 5, 16, '#d9cdb8'); R(g, 122, 74, 8, 3, '#d9cdb8'); R(g, 122, 91, 8, 3, '#d9cdb8');
+      g.restore();
+      if (tilt) R(g, 52 + wob * 0.3, 74, 2, 100 - 14 * Math.min(1, v) - 74, teaCol);      // 倒出來的茶
+      if (step.id === 'warm' && s.clicks >= 2 && flash) for (let i = 0; i < 6; i++) R(g, 58 - i * 3, 84 + i * 3, 2, 3, '#cfe3e6'); // 倒掉溫壺的水
+      if (step.id === 'leaf' && s.clicks >= 1 && flash) for (let i = 0; i < 8; i++) R(g, 60 + i * 5, 50 + ((i * 7 + Math.floor(now / 60)) % 12), 3, 2, '#6f8a6a'); // 茶葉落進壺裡
+      if (step.id === 'steep' || step.id === 'serve') for (let i = 0; i < 3; i++) R(g, 92 + i * 8 + Math.sin(now / 300 + i) * 2, 52 - ((now / 70 + i * 9) % 12), 2, 5, '#d6cdc3'); // 熱氣
+      // 右側的量表：注水看水位，浸泡看時間
+      if (step.id === 'tpour' || step.id === 'steep') {
+        R(g, 140, 62, 7, 42, '#e6dccd'); R(g, 140, 104 - 42 * step.zone[1], 7, 42 * (step.zone[1] - step.zone[0]), '#a3b796');
+        if (step.id === 'tpour') R(g, 141, 104 - 42 * Math.min(1, v), 5, 42 * Math.min(1, v), '#9bd6f2');
+        else { R(g, 138, 104 - 42 * Math.min(1, v) - 1, 11, 2, '#6b625a'); R(g, 152, 66, 12, 12, '#fffdf8'); g.globalAlpha = Math.min(1, v * 1.2); R(g, 153, 67, 10, 10, teaCol); g.globalAlpha = 1; }
+      }
+      // 熱水壺（溫壺與注水時用得到）
+      if (step.id === 'warm' || step.id === 'tpour') {
+        const kx = 150 + (pouring ? Math.sin(now / 250) * 4 : 0), ky = pouring ? 20 : 28;
+        R(g, kx, ky, 28, 22, '#b9c0c7'); R(g, kx, ky, 28, 3, '#9aa3ab'); R(g, kx + 28, ky + 4, 4, 12, '#9aa3ab'); R(g, kx - 16, ky + 12, 16, 2, '#9aa3ab'); R(g, kx - 18, ky + 12, 2, 4, '#9aa3ab');
+        if (pouring || (step.id === 'warm' && s.clicks === 1 && flash)) R(g, kx - 18 + wob, ky + 16, 2, 62 - ky, '#cfe3e6');
+      }
+    }
     if (step.id === 'art' || step.id === 'done') {
       const latte = s.type === 'latte', art = s.art;
       oval(g, 100, 66, 46, 30, '#e6dccd'); oval(g, 100, 62, 40, 26, '#fffdf8'); R(g, 144, 56, 16, 12, '#fffdf8'); R(g, 150, 60, 6, 4, '#f4efe5');
-      oval(g, 100, 62, 34, 21, latte ? '#b98a5a' : '#4a3226'); if (!latte) oval(g, 90, 56, 10, 4, '#5d4030');
+      const tea = s.type === 'tea', teaC = s.bean === 'green' ? '#b9c47a' : s.bean === 'oolong' ? '#c9a45c' : '#b0623a';
+      oval(g, 100, 62, 34, 21, latte ? '#b98a5a' : tea ? teaC : '#4a3226'); if (!latte) oval(g, 90, 56, 10, 4, tea ? '#fff6e0' : '#5d4030');
       const P = (x, y, w, h) => R(g, 100 + x, 62 + y, w, h, '#fffdf8');
       if (art === 'heart') { P(-12, -8, 10, 8); P(2, -8, 10, 8); P(-14, -4, 28, 6); P(-10, 2, 20, 4); P(-6, 6, 12, 4); P(-2, 10, 4, 3); }
       if (art === 'leaf') { for (let i = 0; i < 6; i++) P(-3 - i * 2.4, -12 + i * 4, 6 + i * 4.8, 2); P(-1, -14, 2, 30); }
@@ -373,18 +418,19 @@ export function initMinigames({ st, call, act, toast, el, applyMe }) {
   }
 
   function openCoffee() {
-    if (st.players.get(st.myId)?.cup) return toast('手上還有咖啡，喝完才能再泡一杯');
+    if (st.players.get(st.myId)?.cup) return toast('手上還有一杯，喝完才能再泡');
     const [cv, g] = mkCanvas(200, 130);
-    const title = el('h2', {}, '泡一杯咖啡'), desc = el('p', { class: 'note', style: 'min-height:44px;margin:10px 0' }), ctrl = el('div', { class: 'row', style: 'flex-wrap:wrap;justify-content:center;min-height:38px' }), prog = el('div', { class: 'steps' });
+    const title = el('h2', {}, '吧台'), desc = el('p', { class: 'note', style: 'min-height:44px;margin:10px 0' }), ctrl = el('div', { class: 'row', style: 'flex-wrap:wrap;justify-content:center;min-height:38px' }), prog = el('div', { class: 'steps' });
     const s = { type: 'pourover', bean: 'medium', art: null, v: 0, clicks: 0, angle: -1, holding: false, dragging: false, running: false, hot: null, flash: 0 };
     let flow = null, idx = -1, misses = 0, lastA = 0;
     const cur = () => (flow && flow[idx]) || null;
     const chips = (obj, c, set) => el('div', { class: 'chips', style: 'justify-content:center' }, Object.entries(obj).map(([k, n]) => el('button', { class: k === c ? 'sel' : '', onclick: () => { set(k); menu(); } }, n.name || n)));
     function menu() {
       idx = -1; flow = null; s.hot = null; misses = 0; s.art = null;
-      title.textContent = '泡一杯咖啡'; desc.textContent = '選好咖啡和豆子後開始。接下來每個步驟都要直接在畫面上操作器具，閃動的虛線框就是現在可以點的地方。';
+      title.textContent = '吧台'; desc.textContent = '選好想喝的咖啡或茶後開始。接下來每個步驟都要直接在畫面上操作器具，閃動的虛線框就是現在可以點的地方。';
       prog.replaceChildren();
-      ctrl.replaceChildren(el('div', { style: 'width:100%' }, el('h3', {}, '咖啡'), chips(st.catalog.COFFEE, s.type, k => { s.type = k; }), el('h3', {}, '豆子'), chips(st.catalog.BEANS, s.bean, k => { s.bean = k; }),
+      ctrl.replaceChildren(el('div', { style: 'width:100%' }, el('h3', {}, '想喝什麼'), chips(st.catalog.COFFEE, s.type, k => { s.type = k; s.bean = Object.keys(k === 'tea' ? st.catalog.TEAS : st.catalog.BEANS)[k === 'tea' ? 0 : 1]; }),
+        el('h3', {}, s.type === 'tea' ? '茶葉' : '豆子'), chips(s.type === 'tea' ? st.catalog.TEAS : st.catalog.BEANS, s.bean, k => { s.bean = k; }),
         el('div', { style: 'text-align:center;margin-top:16px' }, el('button', { class: 'btn primary', onclick: () => { flow = FLOWS[s.type].slice(); next(); } }, '開始'))));
     }
     function setHot() { const c = cur(); s.hot = !c ? null : c.kind === 'clicks' ? c.hots[s.clicks] : (c.kind === 'wait' && s.running ? null : c.hot || null); }
@@ -396,7 +442,7 @@ export function initMinigames({ st, call, act, toast, el, applyMe }) {
       title.textContent = `${idx + 1}. ${c.title}`; desc.textContent = c.desc;
       prog.replaceChildren(...flow.map((f, i) => el('span', { class: i < idx ? 'ok' : i === idx ? 'on' : '' }, f.title)));
       ctrl.replaceChildren();
-      if (c.kind === 'wait' && !c.hot) s.running = true;
+      if ((c.kind === 'wait' && !c.hot) || c.kind === 'timing') s.running = true;
       if (c.kind === 'choose') ctrl.replaceChildren(el('div', { class: 'chips', style: 'justify-content:center' }, Object.entries(c.options).map(([k, n]) => el('button', { onclick: () => { s.art = k; next(); } }, n))));
       setHot();
     }
@@ -406,8 +452,8 @@ export function initMinigames({ st, call, act, toast, el, applyMe }) {
       desc.textContent = misses === 0 ? '每個步驟都剛剛好，香氣很足。' : misses === 1 ? '有一個步驟稍微過頭，但還是一杯好咖啡。' : '手法還有點生疏，多泡幾次就會更順。';
       ctrl.replaceChildren(el('button', { class: 'btn primary', onclick: async () => {
         const r = await act('coffee:brew', { type: s.type, bean: s.bean });
-        if (r) { applyMe(r.p); toast(`${st.catalog.COFFEE[s.type].name}泡好了，找個位子坐下慢慢喝`); close(); }
-      } }, '端走咖啡'), el('button', { class: 'btn', onclick: menu }, '重泡一杯'));
+        if (r) { applyMe(r.p); toast(`${s.type === 'tea' ? st.catalog.TEAS[s.bean] : st.catalog.COFFEE[s.type].name}泡好了，找個位子坐下慢慢喝`); close(); }
+      } }, '端走'), el('button', { class: 'btn', onclick: menu }, '重泡一杯'));
     }
     // 滑鼠位置換算成畫布座標
     const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 200, (e.clientY - r.top) / r.height * 130]; };
@@ -420,6 +466,10 @@ export function initMinigames({ st, call, act, toast, el, applyMe }) {
       if (c.kind === 'crank') { s.dragging = true; lastA = crankAngle(p); s.angle = lastA; cv.setPointerCapture(e.pointerId); }
       else if (c.kind === 'hold' || c.kind === 'zone') { s.holding = true; cv.setPointerCapture(e.pointerId); }
       else if (c.kind === 'clicks') { s.clicks++; s.flash = 0.5; if (s.clicks >= c.hots.length) setTimeout(() => { if (cur() === c) next(); }, 450); setHot(); }
+      else if (c.kind === 'timing') {
+        if (s.v < c.zone[0]) desc.textContent = c.desc + ' 顏色還太淡，再等一下。';
+        else { if (s.v > c.zone[1]) { misses++; toast('泡得有點久，會比較澀'); } next(); }
+      }
       else if (c.kind === 'wait' && !s.running) { s.running = true; setHot(); }
     });
     cv.addEventListener('pointermove', e => {
@@ -454,6 +504,7 @@ export function initMinigames({ st, call, act, toast, el, applyMe }) {
       if (c) {
         if ((c.kind === 'hold' || c.kind === 'zone') && s.holding) { s.v = Math.min(1.08, s.v + c.rate * dt); if (c.kind === 'hold' && s.v >= 1) { s.holding = false; next(); } }
         if (c.kind === 'wait' && s.running) { s.v = Math.min(1, s.v + dt / c.time); if (s.v >= 1) next(); }
+        if (c.kind === 'timing' && s.running) { s.v = Math.min(1.1, s.v + c.rate * dt); if (s.v >= 1.1) { misses++; toast('泡太久了，茶變得很澀'); next(); } }
       }
       drawCoffee(g, cur() || { id: 'done' }, cur() ? s : { ...s, art: s.type === 'latte' ? 'heart' : null, hot: null }, now);
       raf = requestAnimationFrame(loop);
